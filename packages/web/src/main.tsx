@@ -357,7 +357,13 @@ function App() {
 
     // If no rootPath (new unsaved project), prompt user to pick a location
     if (!rootPath || rootPath === '/') {
-      const picked = await platform.openDirectory();
+      let picked: string | null;
+      try {
+        picked = await platform.openDirectory();
+      } catch (err) {
+        pushToast({ message: `Save failed: ${err instanceof Error ? err.message : String(err)}`, severity: 'error' });
+        return false;
+      }
       if (!picked) return false; // user cancelled
       rootPath = picked;
       // Update project rootPath in store

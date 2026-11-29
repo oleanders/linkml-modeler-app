@@ -161,6 +161,9 @@ importers:
 
   packages/web:
     dependencies:
+      '@isomorphic-git/idb-keyval':
+        specifier: 3.3.2
+        version: 3.3.2
       '@isomorphic-git/lightning-fs':
         specifier: ^4.7.0
         version: 4.7.0

@@ -52,15 +52,13 @@ export function SplashPage({ demoUrl, onLoadDemo }: { demoUrl?: string; onLoadDe
   };
 
   const handleOpenFolder = async () => {
-    const dirPath = await platform.openDirectory();
-    if (!dirPath) return;
-
     setIsLoading(true);
     try {
+      const dirPath = await platform.openDirectory();
+      if (!dirPath) return;
       const { project, hiddenSchemaIds, views, activeViewId, subsetLayouts } = await openProjectFromDirectory(dirPath, platform);
       if (project.schemas.length === 0) {
         pushToast({ message: 'No LinkML schemas found in this directory', severity: 'warning' });
-        setIsLoading(false);
         return;
       }
       setProject(project);
@@ -75,8 +73,9 @@ export function SplashPage({ demoUrl, onLoadDemo }: { demoUrl?: string; onLoadDe
         message: `Failed to open project: ${err instanceof Error ? err.message : String(err)}`,
         severity: 'error',
       });
+    } finally {
+      setIsLoading(false);
     }
-    setIsLoading(false);
   };
 
   const handleLoadDemo = async () => {

@@ -87,3 +87,36 @@ test('open personinfo, edit description, save, reopen, assert persisted', async 
   const updatedDesc = page.getByPlaceholder('Optional description…');
   await expect(updatedDesc).toHaveValue('E2E edited description', { timeout: 5_000 });
 });
+
+test('Save updates the picked folder, including after reopening a recent project', async ({ page }) => {
+  await page.goto('/');
+  const fixture = 'id: https://example.org/test\nname: test\nclasses:\n  Person:\n    description: Original\n';
+  await page.evaluate(async ({ name, yaml }) => {
+    // Use a real directory handle in isolated browser storage in place of the OS picker.
+    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('schemas', { create: true });
+    const file = await folder.getFileHandle(name, { create: true });
+    const writer = await file.createWritable();
+    await writer.write(yaml);
+    await writer.close();
+    Object.defineProperty(window, 'showDirectoryPicker', { value: async () => folder });
+  }, { name: FILE_NAME, yaml: fixture });
+
+  await page.getByRole('button', { name: 'Open Local Folder' }).click();
+  for (const description of ['First save', 'Save after reload']) {
+    await page.locator('.react-flow__node').getByText('Person', { exact: true }).first().click();
+    const field = page.getByPlaceholder('Optional description…');
+    await field.fill(description);
+    await field.blur();
+    await page.keyboard.press('Control+s');
+    await expect(page.getByText('Saved 1 file', { exact: true })).toBeVisible();
+    const saved = await page.evaluate(async name => {
+      const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('schemas');
+      return (await (await folder.getFileHandle(name)).getFile()).text();
+    }, FILE_NAME);
+    expect(saved).toContain(description);
+    if (description === 'First save') {
+      await page.reload();
+      await page.getByRole('button', { name: /schemas/ }).first().click();
+    }
+  }
+});
