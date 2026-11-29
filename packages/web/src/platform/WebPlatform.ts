@@ -45,6 +45,8 @@ const LOCAL_FOLDER_ROOT = /^\/\.local-[\da-f-]{36}\/[^/]+$/;
 const CORS_PROXY: string | undefined =
   import.meta.env.VITE_GIT_CORS_PROXY as string | undefined;
 
+export const webGitEnabled = import.meta.env.VITE_DISABLE_GIT !== 'true';
+
 const NO_PROXY_ERROR =
   'Git remote operations require a CORS proxy. ' +
   'Configure VITE_GIT_CORS_PROXY in your deployment. See SECURITY.md.';
@@ -101,16 +103,17 @@ export class WebPlatform implements PlatformAPI {
 
   async init(repoPath?: string): Promise<void> {
     if (repoPath) {
-      this.gitAvailable = await detectGit(repoPath);
+      this.gitAvailable = webGitEnabled && await detectGit(repoPath);
     }
   }
 
   async initGit(dirPath: string): Promise<boolean> {
-    this.gitAvailable = await detectGit(dirPath);
+    this.gitAvailable = webGitEnabled && await detectGit(dirPath);
     return this.gitAvailable;
   }
 
   async gitCreateRepo(dirPath: string): Promise<boolean> {
+    if (!webGitEnabled) return false;
     try {
       await (pfs as unknown as { mkdir: (p: string, opts: { recursive: boolean }) => Promise<void> })
         .mkdir(dirPath, { recursive: true }).catch(() => {});
@@ -565,6 +568,7 @@ export class WebPlatform implements PlatformAPI {
   }
 
   async gitClone(url: string, destPath: string, options?: GitCloneOptions): Promise<GitCloneResult> {
+    if (!webGitEnabled) return { ok: false, destPath, error: 'Git is disabled in this build.' };
     if (!CORS_PROXY) return { ok: false, destPath, error: NO_PROXY_ERROR };
     try {
       // Ensure destination directory exists

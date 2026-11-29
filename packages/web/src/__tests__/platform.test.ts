@@ -169,6 +169,37 @@ describe('WebPlatform', () => {
   });
 });
 
+describe('web Git build setting', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it.each([
+    ['true', false],
+    ['false', true],
+    ['', true],
+  ])('uses VITE_DISABLE_GIT=%s even with a proxy configured', async (setting, enabled) => {
+    vi.stubEnv('VITE_DISABLE_GIT', setting);
+    vi.stubEnv('VITE_GIT_CORS_PROXY', '/cors-proxy');
+    vi.resetModules();
+    const { WebPlatform } = await import('../platform/WebPlatform.js');
+    const git = (await import('isomorphic-git')).default;
+    vi.mocked(git.resolveRef).mockResolvedValueOnce('abc1234');
+    const platform = new WebPlatform();
+    expect(await platform.initGit('/repo')).toBe(enabled);
+    if (!enabled) {
+      expect(await platform.gitCreateRepo('/repo')).toBe(false);
+      expect(await platform.gitCommit('/repo', 'edit')).toBeNull();
+      expect(await platform.gitPush('/repo')).toBeNull();
+      expect(await platform.gitClone('https://example.org/repo', '/repo')).toMatchObject({ ok: false });
+      expect(git.commit).not.toHaveBeenCalled();
+      expect(git.push).not.toHaveBeenCalled();
+    }
+    vi.mocked(git.resolveRef).mockReset().mockRejectedValue(new Error('not a git repo'));
+  });
+});
+
 describe('ElectronPlatform', () => {
   const mockElectronAPI = {
     openFile: vi.fn(),

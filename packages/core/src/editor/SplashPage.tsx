@@ -30,7 +30,10 @@ const THEME_LABEL: Record<Theme, string> = {
   system: 'System',
 };
 
-export function SplashPage({ demoUrl, onLoadDemo }: { demoUrl?: string; onLoadDemo?: () => Promise<void> }) {
+export function SplashPage({ onLoadDemo, gitEnabled = true }: {
+  onLoadDemo?: () => Promise<void>;
+  gitEnabled?: boolean;
+}) {
   const platform = usePlatform();
   const setProject = useAppStore((s) => s.setProject);
   const setGitAvailable = useAppStore((s) => s.setGitAvailable);
@@ -170,9 +173,11 @@ export function SplashPage({ demoUrl, onLoadDemo }: { demoUrl?: string; onLoadDe
               <Button variant="primary" size="lg" icon={<Link2 size={18} />} onClick={() => setOpenFromUrlDialogOpen(true)}>
                 Open Schema from URL…
               </Button>
-              <Button variant="primary" size="lg" icon={<GitBranch size={18} />} onClick={() => setCloneDialogOpen(true)}>
-                Clone Git Repository…
-              </Button>
+              {gitEnabled && (
+                <Button variant="primary" size="lg" icon={<GitBranch size={18} />} onClick={() => setCloneDialogOpen(true)}>
+                  Clone Git Repository…
+                </Button>
+              )}
               {onLoadDemo && (
                 <Button variant="secondary" size="lg" icon={<PlayCircle size={18} />} onClick={handleLoadDemo}>
                   Try Demo Schema
@@ -181,16 +186,6 @@ export function SplashPage({ demoUrl, onLoadDemo }: { demoUrl?: string; onLoadDe
             </div>
 
             <div className="splash-footer-links">
-              {demoUrl && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon={<Monitor size={14} />}
-                  onClick={() => window.open(demoUrl, '_blank')}
-                >
-                  Try it live
-                </Button>
-              )}
               <Button
                 variant="ghost"
                 size="sm"
