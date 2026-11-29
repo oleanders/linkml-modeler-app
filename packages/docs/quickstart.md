@@ -207,7 +207,7 @@ Download these sample schemas to explore specific LinkML features in the editor.
 1. Download the file(s) to a local folder.
 2. On the app splash page, click **Open Local Folder** and select that folder.
 
-In Chrome and other browsers supporting writable folders, grant write access to save edits to the selected YAML files with **File → Save**. Projects imported with an older web version still use browser storage until you open their folder again. Save rewrites each edited schema from the visual model. Keep a copy or review the Git diff for comments and LinkML fields the editor does not represent.
+In Chrome and other browsers supporting writable folders, grant write access to save edits to the selected YAML files with **File → Save**. Projects imported with an older web version still use browser storage until you open their folder again. For existing YAML files, Save applies edits to the original document and retains its key order. Editing a description keeps unrelated comments, blank lines and fields in place.
 
 ### Beginner: Bookstore
 

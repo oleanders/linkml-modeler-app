@@ -90,7 +90,10 @@ test('open personinfo, edit description, save, reopen, assert persisted', async 
 
 test('Save updates the picked folder, including after reopening a recent project', async ({ page }) => {
   await page.goto('/');
-  const fixture = 'id: https://example.org/test\nname: test\nclasses:\n  Person:\n    description: Original\n';
+  const fixture = [
+    '# File written outside Modeler', 'name: test', 'id: https://example.org/test',
+    'classes:', '', '  Person:', '    aliases: [human]', "    description: 'Original' # keep", '',
+  ].join('\n');
   await page.evaluate(async ({ name, yaml }) => {
     // Use a real directory handle in isolated browser storage in place of the OS picker.
     const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('schemas', { create: true });
@@ -113,7 +116,7 @@ test('Save updates the picked folder, including after reopening a recent project
       const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('schemas');
       return (await (await folder.getFileHandle(name)).getFile()).text();
     }, FILE_NAME);
-    expect(saved).toContain(description);
+    expect(saved).toBe(fixture.replace("'Original'", `'${description}'`));
     if (description === 'First save') {
       await page.reload();
       await page.getByRole('button', { name: /schemas/ }).first().click();

@@ -117,6 +117,7 @@ export async function openProjectFromDirectory(
       schemaFiles.push({
         id: crypto.randomUUID(),
         filePath,
+        sourceYaml: content,
         schema,
         isDirty: false,
         canvasLayout: emptyCanvasLayout(),
@@ -165,6 +166,7 @@ export async function loadDemoSchemaFromUrl(url: string, name: string): Promise<
   const schemaFile: SchemaFile = {
     id: crypto.randomUUID(),
     filePath: `${name}.yaml`,
+    sourceYaml: content,
     schema,
     isDirty: false,
     canvasLayout: emptyCanvasLayout(),
@@ -231,6 +233,7 @@ export async function openSchemaFromUrl(url: string, platform: PlatformAPI): Pro
   const schemaFile: SchemaFile = {
     id: crypto.randomUUID(),
     filePath: filename,
+    sourceYaml: content,
     schema,
     isDirty: true,     // marks as unsaved so Save → prompts for local folder
     canvasLayout: emptyCanvasLayout(),

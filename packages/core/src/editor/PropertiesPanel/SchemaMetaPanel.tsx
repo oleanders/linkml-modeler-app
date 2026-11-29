@@ -59,6 +59,7 @@ export function SchemaMetaPanel({ schemaId }: { schemaId: string }) {
             file = {
               id: crypto.randomUUID(),
               filePath: imp,
+              sourceYaml: content,
               schema: parsedSchema,
               isDirty: false,
               canvasLayout: emptyCanvasLayout(),
@@ -77,6 +78,7 @@ export function SchemaMetaPanel({ schemaId }: { schemaId: string }) {
             file = {
               id: crypto.randomUUID(),
               filePath: resolved,
+              sourceYaml: content,
               schema: parsedSchema,
               isDirty: false,
               canvasLayout: emptyCanvasLayout(),

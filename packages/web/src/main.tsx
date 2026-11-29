@@ -172,7 +172,7 @@ function YamlPreview() {
   const yaml = React.useMemo(() => {
     if (!schema?.schema) return '';
     try {
-      return serializeYaml(schema.schema);
+      return serializeYaml(schema.schema, schema.sourceYaml);
     } catch {
       return '# serialization error';
     }
@@ -302,7 +302,7 @@ function App() {
   const commitLog = useAppStore((s) => s.commitLog);
   const gitAvailable = useAppStore((s) => s.gitAvailable);
   const pushToast = useAppStore((s) => s.pushToast);
-  const markSchemaDirty = useAppStore((s) => s.markSchemaDirty);
+  const recordSchemaSave = useAppStore((s) => s.recordSchemaSave);
   const yamlPreviewOpen = useAppStore((s) => s.yamlPreviewOpen);
   const validationIssues = useAppStore((s) => s.validationIssues);
   const cloneDialogOpen = useAppStore((s) => s.cloneDialogOpen);
@@ -380,12 +380,12 @@ function App() {
 
     for (const sf of dirtySchemas) {
       try {
-        const yaml = serializeYaml(sf.schema);
+        const yaml = serializeYaml(sf.schema, sf.sourceYaml);
         const fullPath = rootPath.endsWith('/')
           ? `${rootPath}${sf.filePath}`
           : `${rootPath}/${sf.filePath}`;
         await platform.writeFile(fullPath, yaml);
-        markSchemaDirty(sf.id, false);
+        recordSchemaSave(sf, yaml);
         savedCount++;
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -409,7 +409,7 @@ function App() {
       });
       return true;
     }
-  }, [platform, pushToast, markSchemaDirty]);
+  }, [platform, pushToast, recordSchemaSave]);
 
   // ── Git helpers (for MenuBar) ─────────────────────────────────────────────
   const handleMenuCommit = React.useCallback(() => {
@@ -733,6 +733,7 @@ async function bootstrap() {
           id: crypto.randomUUID(),
           filePath,
           schema,
+          sourceYaml: yaml,
           isDirty: dirty,
           canvasLayout: emptyCanvasLayout(),
         };
@@ -777,7 +778,7 @@ async function bootstrap() {
       getActiveYaml(): string {
         const sf = useAppStore.getState().getActiveSchema();
         if (!sf) return '';
-        return serializeYaml(sf.schema);
+        return serializeYaml(sf.schema, sf.sourceYaml);
       },
       /** Run validation on the currently active schema. */
       runValidation() {

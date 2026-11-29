@@ -79,6 +79,7 @@ export function ImportSchemaDialog({ onClose }: ImportSchemaDialogProps) {
       const file = {
         id: crypto.randomUUID(),
         filePath,
+        sourceYaml: result.content,
         schema,
         isDirty: true,
         canvasLayout: emptyCanvasLayout(),
@@ -118,6 +119,7 @@ export function ImportSchemaDialog({ onClose }: ImportSchemaDialogProps) {
       const file = {
         id: crypto.randomUUID(),
         filePath,
+        sourceYaml: content,
         schema,
         isDirty: true,
         canvasLayout: emptyCanvasLayout(),
