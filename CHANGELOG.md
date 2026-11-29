@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.3.0] - 2026-11-30
+
+- **Save local edits.** In a browser that supports folder access, open a folder and grant write access to save changes back to the selected YAML files (#1).
+- **Keep YAML structure.** Editing a field preserves surrounding key order, comments and formatting in existing schemas (#2).
+- **Make Git optional in the web app.** Set `VITE_DISABLE_GIT=true` at build time to hide Git commands and disable Git sync. Git is enabled by default. The welcome screen also drops the redundant “Try it live” button (#4).
+
 ## [1.2.0] - 2026-06-09
 
 Feature release: recursive schema discovery plus selection/canvas fixes. The web build remains the primary distribution.
