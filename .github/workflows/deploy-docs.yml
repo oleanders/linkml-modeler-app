@@ -66,6 +66,7 @@ jobs:
 
       - name: Build web app
         env:
+          VITE_DISABLE_GIT: ${{ vars.VITE_DISABLE_GIT }}
           VITE_BASE_URL: /${{ github.event.repository.name }}/app/
         run: pnpm --filter @linkml-editor/web build
 

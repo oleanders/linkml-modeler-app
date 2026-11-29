@@ -1,3 +1,4 @@
+import { renameYamlKey } from '../../io/editYaml.js';
 import type { StateCreator } from 'zustand';
 import type { Project, SchemaFile, LinkMLSchema, ClassDefinition, SlotDefinition, EnumDefinition, PermissibleValue, CanvasLayout, GitConfig, TextLabel, SubsetDefinition } from '../../model/index.js';
 import { findMissingImport, resolveImportPath } from '../../io/importResolver.js';
@@ -19,6 +20,7 @@ export interface ProjectSlice {
   setActiveSchema(schemaId: string): void;
   updateSchema(schemaId: string, partial: Partial<LinkMLSchema>): void;
   markSchemaDirty(schemaId: string, dirty: boolean): void;
+  recordSchemaSave(file: SchemaFile, sourceYaml: string): void;
   addSchemaFile(file: SchemaFile): void;
   removeSchemaFile(schemaId: string): void;
 
@@ -104,15 +106,19 @@ type SchemaUpdater = (schema: LinkMLSchema) => LinkMLSchema;
 function patchSchema(
   project: Project,
   schemaId: string,
-  updater: SchemaUpdater
+  updater: SchemaUpdater,
+  rename?: { parents: string[][]; from: string; to: string },
 ): Project {
   return {
     ...project,
-    schemas: project.schemas.map((s) =>
-      s.id === schemaId
-        ? { ...s, schema: updater(s.schema), isDirty: true }
-        : s
-    ),
+    schemas: project.schemas.map(file => {
+      if (file.id !== schemaId) return file;
+      const schema = updater(file.schema);
+      const sourceYaml = rename && schema !== file.schema
+        ? renameYamlKey(file.sourceYaml, rename.parents, rename.from, rename.to)
+        : file.sourceYaml;
+      return { ...file, sourceYaml, schema, isDirty: true };
+    }),
   };
 }
 
@@ -180,6 +186,17 @@ export const createProjectSlice: StateCreator<ProjectSlice, [], [], ProjectSlice
           ),
         },
       };
+    });
+  },
+
+  recordSchemaSave(file, sourceYaml) {
+    set(({ activeProject }) => !activeProject ? {} : {
+      activeProject: {
+        ...activeProject,
+        schemas: activeProject.schemas.map(current => current.id === file.id && current.schema === file.schema
+          ? { ...current, sourceYaml, isDirty: false }
+          : current),
+      },
     });
   },
 
@@ -293,13 +310,14 @@ export const createProjectSlice: StateCreator<ProjectSlice, [], [], ProjectSlice
               if (cls.mixins.includes(oldName)) { updated = { ...updated, mixins: cls.mixins.map((m) => m === oldName ? newName : m) }; changed = true; }
               if (changed) updatedClasses[name] = updated;
             }
+            const sourceYaml = renameYamlKey(sf.sourceYaml, [['classes']], oldName, newName);
             // Migrate canvas layout entry from old name to new name
             const oldPos = sf.canvasLayout?.nodes[oldName];
             if (oldPos !== undefined) {
               const { [oldName]: _removed, ...restNodes } = sf.canvasLayout.nodes;
-              return { ...sf, schema: { ...s, classes: updatedClasses }, canvasLayout: { ...sf.canvasLayout, nodes: { ...restNodes, [newName]: oldPos } }, isDirty: true };
+              return { ...sf, sourceYaml, schema: { ...s, classes: updatedClasses }, canvasLayout: { ...sf.canvasLayout, nodes: { ...restNodes, [newName]: oldPos } }, isDirty: true };
             }
-            return { ...sf, schema: { ...s, classes: updatedClasses }, isDirty: true };
+            return { ...sf, sourceYaml, schema: { ...s, classes: updatedClasses }, isDirty: true };
           }),
         },
       };
@@ -364,6 +382,7 @@ export const createProjectSlice: StateCreator<ProjectSlice, [], [], ProjectSlice
   renameSchemaSlot(schemaId, oldName, newName) {
     set((state) => {
       if (!state.activeProject) return state;
+      const parents = [['slots']];
       return {
         activeProject: patchSchema(state.activeProject, schemaId, (s) => {
           const existing = s.slots?.[oldName];
@@ -378,13 +397,14 @@ export const createProjectSlice: StateCreator<ProjectSlice, [], [], ProjectSlice
               updated = { ...updated, slots: cls.slots.map((n) => (n === oldName ? newName : n)) };
             }
             if (oldName in (cls.slotUsage ?? {})) {
+              parents.push(['classes', name, 'slot_usage']);
               const { [oldName]: usageEntry, ...restUsage } = cls.slotUsage;
               updated = { ...updated, slotUsage: { ...restUsage, [newName]: usageEntry } };
             }
             updatedClasses[name] = updated;
           }
           return { ...s, slots: { ...restSlots, [newName]: renamedSlot }, classes: updatedClasses };
-        }),
+        }, { parents, from: oldName, to: newName }),
       };
     });
   },
@@ -594,7 +614,7 @@ export const createProjectSlice: StateCreator<ProjectSlice, [], [], ProjectSlice
               },
             },
           };
-        }),
+        }, { parents: [['classes', className, 'attributes']], from: oldName, to: newName }),
       };
     });
   },
@@ -652,19 +672,20 @@ export const createProjectSlice: StateCreator<ProjectSlice, [], [], ProjectSlice
             const s = sf.schema;
             if (!s.enums[oldName] || s.enums[newName]) return sf;
             const { [oldName]: enumDef, ...rest } = s.enums;
+            const sourceYaml = renameYamlKey(sf.sourceYaml, [['enums']], oldName, newName);
             // Migrate canvas layout entry from old name to new name
             const oldPos = sf.canvasLayout?.nodes[oldName];
             if (oldPos !== undefined) {
               const { [oldName]: _removed, ...restNodes } = sf.canvasLayout.nodes;
               return {
-                ...sf,
+                ...sf, sourceYaml,
                 schema: { ...s, enums: { ...rest, [newName]: { ...enumDef, name: newName } } },
                 canvasLayout: { ...sf.canvasLayout, nodes: { ...restNodes, [newName]: oldPos } },
                 isDirty: true,
               };
             }
             return {
-              ...sf,
+              ...sf, sourceYaml,
               schema: { ...s, enums: { ...rest, [newName]: { ...enumDef, name: newName } } },
               isDirty: true,
             };
@@ -789,7 +810,7 @@ export const createProjectSlice: StateCreator<ProjectSlice, [], [], ProjectSlice
               : enm;
           }
           return { ...s, subsets: { ...rest, [newName]: renamed }, classes, slots, enums };
-        }),
+        }, { parents: [['subsets']], from: oldName, to: newName }),
       };
     });
   },

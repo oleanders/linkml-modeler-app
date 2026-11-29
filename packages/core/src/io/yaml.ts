@@ -2,6 +2,7 @@
 // Parses LinkML YAML into internal TypeScript model and serializes back with fidelity.
 
 import * as jsyaml from 'js-yaml';
+import { editYaml } from './editYaml.js';
 import type {
   LinkMLSchema,
   ClassDefinition,
@@ -566,7 +567,7 @@ function serializeType(type: TypeDefinition): Record<string, unknown> {
   return out;
 }
 
-export function serializeYaml(schema: LinkMLSchema): string {
+function schemaMapping(schema: LinkMLSchema): Record<string, unknown> {
   // Build the plain object in LinkML convention key order
   const out: Record<string, unknown> = {};
 
@@ -626,6 +627,12 @@ export function serializeYaml(schema: LinkMLSchema): string {
   // Restore top-level extras
   if (schema.extras) Object.assign(out, schema.extras);
 
+  return out;
+}
+
+export function serializeYaml(schema: LinkMLSchema, sourceYaml?: string): string {
+  const out = schemaMapping(schema);
+  if (sourceYaml !== undefined) return editYaml(sourceYaml, schemaMapping(parseYaml(sourceYaml)), out);
   return jsyaml.dump(out, {
     lineWidth: 120,
     noRefs: true,

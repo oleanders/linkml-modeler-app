@@ -2,6 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ValidationPanel } from '../ValidationPanel.js';
+import { MenuBar } from '../MenuBar.js';
 import { SplashPage } from '../SplashPage.js';
 import { useAppStore } from '../../store/index.js';
 import { PlatformContext, type PlatformAPI } from '../../platform/PlatformContext.js';
@@ -105,6 +106,16 @@ describe('ValidationPanel', () => {
     render(<ValidationPanel />);
     expect(screen.getByText('2')).toBeInTheDocument();
   });
+});
+
+it('keeps file actions available and hides Git commands and help when Git is disabled', () => {
+  render(<MenuBar gitEnabled={false} />);
+  expect(screen.getByText('File')).toBeInTheDocument();
+  expect(screen.queryByText('Git')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByText('View'));
+  expect(screen.queryByText('Git Panel')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByText('Help'));
+  expect(screen.queryByText(/Git Workflow/)).not.toBeInTheDocument();
 });
 
 // ── SplashPage ────────────────────────────────────────────────────────────────

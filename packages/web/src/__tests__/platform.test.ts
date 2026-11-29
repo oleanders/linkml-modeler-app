@@ -14,8 +14,18 @@ const mockPfs = vi.hoisted(() => ({
   readFile: vi.fn().mockResolvedValue('content'),
   writeFile: vi.fn().mockResolvedValue(undefined),
   mkdir: vi.fn().mockResolvedValue(undefined),
+  flush: vi.fn().mockResolvedValue(undefined),
+  unlink: vi.fn().mockResolvedValue(undefined),
   readdir: vi.fn().mockResolvedValue([]),
   stat: vi.fn().mockResolvedValue({ isDirectory: () => false }),
+}));
+
+const folders = vi.hoisted(() => new Map<string, FileSystemDirectoryHandle>());
+vi.mock('@isomorphic-git/idb-keyval', () => ({
+  Store: class {},
+  keys: async () => [...folders.keys()],
+  get: async (key: string) => folders.get(key),
+  set: async (key: string, handle: FileSystemDirectoryHandle) => folders.set(key, handle),
 }));
 
 vi.mock('@isomorphic-git/lightning-fs', () => ({
@@ -159,6 +169,37 @@ describe('WebPlatform', () => {
   });
 });
 
+describe('web Git build setting', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it.each([
+    ['true', false],
+    ['false', true],
+    ['', true],
+  ])('uses VITE_DISABLE_GIT=%s even with a proxy configured', async (setting, enabled) => {
+    vi.stubEnv('VITE_DISABLE_GIT', setting);
+    vi.stubEnv('VITE_GIT_CORS_PROXY', '/cors-proxy');
+    vi.resetModules();
+    const { WebPlatform } = await import('../platform/WebPlatform.js');
+    const git = (await import('isomorphic-git')).default;
+    vi.mocked(git.resolveRef).mockResolvedValueOnce('abc1234');
+    const platform = new WebPlatform();
+    expect(await platform.initGit('/repo')).toBe(enabled);
+    if (!enabled) {
+      expect(await platform.gitCreateRepo('/repo')).toBe(false);
+      expect(await platform.gitCommit('/repo', 'edit')).toBeNull();
+      expect(await platform.gitPush('/repo')).toBeNull();
+      expect(await platform.gitClone('https://example.org/repo', '/repo')).toMatchObject({ ok: false });
+      expect(git.commit).not.toHaveBeenCalled();
+      expect(git.push).not.toHaveBeenCalled();
+    }
+    vi.mocked(git.resolveRef).mockReset().mockRejectedValue(new Error('not a git repo'));
+  });
+});
+
 describe('ElectronPlatform', () => {
   const mockElectronAPI = {
     openFile: vi.fn(),
@@ -245,6 +286,7 @@ describe('ElectronPlatform', () => {
 
 describe('WebPlatform.openDirectory (FSAA import)', () => {
   beforeEach(() => {
+    folders.clear();
     vi.resetModules();
     mockPfs.writeFile.mockClear();
     mockPfs.mkdir.mockClear();
@@ -281,13 +323,56 @@ describe('WebPlatform.openDirectory (FSAA import)', () => {
     const p = new WebPlatform();
     const result = await p.openDirectory();
 
-    expect(result).toBe('/my-schemas');
+    expect(result).toMatch(/^\/\.local-[\da-f-]+\/my-schemas$/);
+    expect(Reflect.get(window, 'showDirectoryPicker')).toHaveBeenCalledWith({ mode: 'readwrite' });
     expect(mockFileHandle.getFile).toHaveBeenCalled();
     expect(mockPfs.writeFile).toHaveBeenCalledWith(
-      '/my-schemas/schema.yaml',
+      `${result}/schema.yaml`,
       yamlContent,
       'utf8',
     );
+  });
+
+  it('saves to the selected folder after reload and detects outside edits', async () => {
+    let disk = 'original';
+    const write = vi.fn(async (text: string) => { disk = text; });
+    const file = {
+      kind: 'file',
+      getFile: async () => ({ text: async () => disk }),
+      createWritable: vi.fn(async () => ({ write, close: vi.fn() })),
+    };
+    const folder = {
+      name: 'schemas',
+      entries: async function* () { yield ['core.yaml', file]; },
+      getFileHandle: vi.fn(async () => file),
+      requestPermission: vi.fn().mockResolvedValue('granted'),
+      isSameEntry: vi.fn(async (other) => other === folder),
+    };
+    const picker = vi.fn().mockResolvedValue(folder);
+    Object.assign(window, { showOpenFilePicker: vi.fn(), showSaveFilePicker: vi.fn(), showDirectoryPicker: picker });
+    const { WebPlatform } = await import('../platform/WebPlatform.js');
+    const platform = new WebPlatform();
+    const root = await platform.openDirectory();
+    expect(await platform.openDirectory()).toBe(root);
+    picker.mockResolvedValue({ ...folder, isSameEntry: async () => false });
+    expect(await platform.openDirectory()).not.toBe(root);
+    expect(write).not.toHaveBeenCalled();
+
+    const reopened = new WebPlatform();
+    const path = `${root}/core.yaml`;
+    mockPfs.readFile.mockResolvedValueOnce(disk);
+    await reopened.readFile(path);
+    await reopened.writeFile(path, 'updated');
+    expect(disk).toBe('updated');
+    expect(folder.getFileHandle).toHaveBeenCalledWith('core.yaml');
+    folder.requestPermission.mockResolvedValueOnce('denied');
+    await expect(reopened.writeFile(path, 'denied')).rejects.toThrow('Write access');
+    expect(disk).toBe('updated');
+    expect(mockPfs.writeFile).not.toHaveBeenCalledWith(path, 'denied', 'utf8');
+    disk = 'external edit';
+    await expect(reopened.writeFile(path, 'overwrite')).rejects.toThrow('changed on disk');
+    expect(disk).toBe('external edit');
+    expect(mockPfs.writeFile).not.toHaveBeenCalledWith(path, 'overwrite', 'utf8');
   });
 
   it('skips non-yaml files and does not call writeFile for them', async () => {
@@ -310,7 +395,7 @@ describe('WebPlatform.openDirectory (FSAA import)', () => {
     const p = new WebPlatform();
     const result = await p.openDirectory();
 
-    expect(result).toBe('/docs');
+    expect(result).toMatch(/\/docs$/);
     expect(mockTxtHandle.getFile).not.toHaveBeenCalled();
     expect(mockPfs.writeFile).not.toHaveBeenCalled();
   });
@@ -337,11 +422,14 @@ describe('WebPlatform.openDirectory (FSAA import)', () => {
 
     const { WebPlatform } = await import('../platform/WebPlatform.js');
     const p = new WebPlatform();
+    mockPfs.readdir.mockResolvedValueOnce(['removed.yaml', '.linkml-editor.yaml']);
     const result = await p.openDirectory();
+    expect(mockPfs.unlink).toHaveBeenCalledWith(`${result}/removed.yaml`);
+    expect(mockPfs.unlink).not.toHaveBeenCalledWith(`${result}/.linkml-editor.yaml`);
 
-    expect(result).toBe('/project');
+    expect(result).toMatch(/\/project$/);
     expect(mockPfs.writeFile).toHaveBeenCalledTimes(1);
-    expect(mockPfs.writeFile).toHaveBeenCalledWith('/project/schema.yml', 'id: x\nclasses:', 'utf8');
+    expect(mockPfs.writeFile).toHaveBeenCalledWith(`${result}/schema.yml`, 'id: x\nclasses:', 'utf8');
   });
 
   it('returns null when user cancels the picker (AbortError)', async () => {

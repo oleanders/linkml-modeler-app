@@ -117,6 +117,7 @@ async function loadSchemaFromUrl(url: string): Promise<SchemaFile | null> {
     return {
       id: crypto.randomUUID(),
       filePath: url,
+      sourceYaml: content,
       schema,
       isDirty: false,
       canvasLayout: emptyCanvasLayout(),
@@ -143,6 +144,7 @@ async function loadSchemaFile(
     return {
       id: crypto.randomUUID(),
       filePath,
+      sourceYaml: content,
       schema,
       isDirty: false,
       canvasLayout: emptyCanvasLayout(),

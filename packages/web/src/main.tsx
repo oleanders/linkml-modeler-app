@@ -65,7 +65,7 @@ import {
   type Project,
   type ActiveEntity,
 } from '@linkml-editor/core';
-import { WebPlatform } from './platform/WebPlatform.js';
+import { WebPlatform, webGitEnabled } from './platform/WebPlatform.js';
 import { GitPanel } from './editor/GitPanel.js';
 import { AuthProvider } from './auth/AuthContext.js';
 import { SignInPrompt } from './components/SignInPrompt.js';
@@ -75,10 +75,9 @@ import { ProjectSwitcherDialog } from './components/ProjectSwitcherDialog.js';
 import { WebProjectRegistry } from './platform/ProjectRegistry.js';
 import { DemoBanner, IS_GITHUB_PAGES } from './components/DemoBanner.js';
 
-const DEMO_URL = 'https://adamlabadorf.github.io/linkml-modeler-app/app/';
-
 // ── Detect Electron ───────────────────────────────────────────────────────────
 const IS_ELECTRON = typeof window !== 'undefined' && 'electronAPI' in window;
+const gitEnabled = IS_ELECTRON || webGitEnabled;
 
 // ── Platform creation ─────────────────────────────────────────────────────────
 
@@ -138,6 +137,7 @@ function RootApp({
   }, []);
 
   const switchToCloud = React.useCallback(async (token: string) => {
+    if (!gitEnabled) return;
     const cloud = await buildCloudPlatform(basePlatform, token);
     attachCloudListeners(cloud);
     setActivePlatform(cloud);
@@ -172,7 +172,7 @@ function YamlPreview() {
   const yaml = React.useMemo(() => {
     if (!schema?.schema) return '';
     try {
-      return serializeYaml(schema.schema);
+      return serializeYaml(schema.schema, schema.sourceYaml);
     } catch {
       return '# serialization error';
     }
@@ -302,10 +302,10 @@ function App() {
   const commitLog = useAppStore((s) => s.commitLog);
   const gitAvailable = useAppStore((s) => s.gitAvailable);
   const pushToast = useAppStore((s) => s.pushToast);
-  const markSchemaDirty = useAppStore((s) => s.markSchemaDirty);
+  const recordSchemaSave = useAppStore((s) => s.recordSchemaSave);
   const yamlPreviewOpen = useAppStore((s) => s.yamlPreviewOpen);
   const validationIssues = useAppStore((s) => s.validationIssues);
-  const cloneDialogOpen = useAppStore((s) => s.cloneDialogOpen);
+  const cloneDialogOpen = useAppStore((s) => gitEnabled && s.cloneDialogOpen);
   const setCloneDialogOpen = useAppStore((s) => s.setCloneDialogOpen);
   const importDialogOpen = useAppStore((s) => s.importDialogOpen);
   const setImportDialogOpen = useAppStore((s) => s.setImportDialogOpen);
@@ -357,7 +357,13 @@ function App() {
 
     // If no rootPath (new unsaved project), prompt user to pick a location
     if (!rootPath || rootPath === '/') {
-      const picked = await platform.openDirectory();
+      let picked: string | null;
+      try {
+        picked = await platform.openDirectory();
+      } catch (err) {
+        pushToast({ message: `Save failed: ${err instanceof Error ? err.message : String(err)}`, severity: 'error' });
+        return false;
+      }
       if (!picked) return false; // user cancelled
       rootPath = picked;
       // Update project rootPath in store
@@ -374,12 +380,12 @@ function App() {
 
     for (const sf of dirtySchemas) {
       try {
-        const yaml = serializeYaml(sf.schema);
+        const yaml = serializeYaml(sf.schema, sf.sourceYaml);
         const fullPath = rootPath.endsWith('/')
           ? `${rootPath}${sf.filePath}`
           : `${rootPath}/${sf.filePath}`;
         await platform.writeFile(fullPath, yaml);
-        markSchemaDirty(sf.id, false);
+        recordSchemaSave(sf, yaml);
         savedCount++;
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -403,7 +409,7 @@ function App() {
       });
       return true;
     }
-  }, [platform, pushToast, markSchemaDirty]);
+  }, [platform, pushToast, recordSchemaSave]);
 
   // ── Git helpers (for MenuBar) ─────────────────────────────────────────────
   const handleMenuCommit = React.useCallback(() => {
@@ -475,10 +481,10 @@ function App() {
       <div style={styles.app}>
         <DemoBanner />
         <SplashPage
-          demoUrl={IS_GITHUB_PAGES ? undefined : DEMO_URL}
+          gitEnabled={gitEnabled}
           onLoadDemo={IS_GITHUB_PAGES ? handleLoadDemo : undefined}
         />
-        <SignInPrompt />
+        {gitEnabled && <SignInPrompt />}
         {cloneDialogOpen && (
           <CloneDialog onClose={() => setCloneDialogOpen(false)} />
         )}
@@ -503,12 +509,13 @@ function App() {
         <div style={styles.headerLeft}>
           <span id="lme-logo" style={{ ...styles.logo, display: 'flex', alignItems: 'center', gap: 6 }}><Hexagon size={16} />LinkML Visual Schema Editor</span>
           <MenuBar
+            gitEnabled={gitEnabled}
             onNewProject={handleNewProject}
             onOpenProject={handleOpenProject}
             onSave={saveProject}
             onSaveAs={saveProject}
             onOpenFromUrl={() => setOpenFromUrlDialogOpen(true)}
-            onSwitchProject={registeredProjectCount >= 2 ? () => setSwitchProjectDialogOpen(true) : undefined}
+            onSwitchProject={gitEnabled && registeredProjectCount >= 2 ? () => setSwitchProjectDialogOpen(true) : undefined}
             onNewSchema={() => setNewSchemaDialogOpen(true)}
             onImportSchema={() => setImportDialogOpen(true)}
             onCommit={handleMenuCommit}
@@ -517,15 +524,15 @@ function App() {
           />
         </div>
         <div style={styles.headerRight}>
-          <SyncStatusIndicator />
+          {gitEnabled && <SyncStatusIndicator />}
           {isDirty && syncStatus === null && <span style={styles.dirtyBadge}>● unsaved changes</span>}
           {isSaving && <span style={styles.savingBadge}>saving…</span>}
-          <UserMenu />
+          {gitEnabled && <UserMenu />}
         </div>
       </header>
 
       {/* Sign-in banner (unauthenticated) */}
-      <SignInPrompt />
+      {gitEnabled && <SignInPrompt />}
 
       {/* Main layout */}
       <div style={styles.main}>
@@ -556,7 +563,7 @@ function App() {
 
       {/* Bottom panels */}
       <ValidationPanel />
-      <GitPanel onSaveBeforeCommit={saveProject} />
+      {gitEnabled && <GitPanel onSaveBeforeCommit={saveProject} />}
 
       {/* Status bar */}
       <footer id="lme-footer" style={styles.footer}>
@@ -578,7 +585,7 @@ function App() {
               </span>
             </>
           )}
-          {gitAvailable && commitLog.length > 0 && (
+          {gitEnabled && gitAvailable && commitLog.length > 0 && (
             <>
               {' · '}
               <span style={{ color: 'var(--color-border-strong)' }}>
@@ -727,6 +734,7 @@ async function bootstrap() {
           id: crypto.randomUUID(),
           filePath,
           schema,
+          sourceYaml: yaml,
           isDirty: dirty,
           canvasLayout: emptyCanvasLayout(),
         };
@@ -771,7 +779,7 @@ async function bootstrap() {
       getActiveYaml(): string {
         const sf = useAppStore.getState().getActiveSchema();
         if (!sf) return '';
-        return serializeYaml(sf.schema);
+        return serializeYaml(sf.schema, sf.sourceYaml);
       },
       /** Run validation on the currently active schema. */
       runValidation() {

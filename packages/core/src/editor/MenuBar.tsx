@@ -21,6 +21,7 @@ interface MenuSeparator {
 type MenuEntry = MenuItem | MenuSeparator;
 
 interface MenuBarProps {
+  gitEnabled?: boolean;
   onNewProject?: () => void;
   onOpenProject?: () => void;
   onOpenFromUrl?: () => void;
@@ -165,6 +166,7 @@ function DropdownMenu({
 
 // ── MenuBar ──────────────────────────────────────────────────────────────────
 export function MenuBar({
+  gitEnabled = true,
   onNewProject,
   onOpenProject,
   onOpenFromUrl,
@@ -204,12 +206,12 @@ export function MenuBar({
     const store = useAppStore.getState();
     startTour(id, {
       openValidationPanel: () => store.setValidationPanelOpen(true),
-      openGitPanel: () => store.setGitPanelOpen(true),
+      openGitPanel: gitEnabled ? () => store.setGitPanelOpen(true) : undefined,
       openPropertiesPanel: () => store.setPropertiesPanelOpen(true),
       openYamlPreview: () => store.setYamlPreviewOpen(true),
       openProjectPanel: () => store.setProjectPanelOpen(true),
     });
-  }, []);
+  }, [gitEnabled]);
 
   const toggle = (menu: string) => setOpenMenu((prev) => (prev === menu ? null : menu));
   const close = () => setOpenMenu(null);
@@ -244,7 +246,7 @@ export function MenuBar({
     { label: 'Project Panel', checked: projectPanelOpen, action: () => setProjectPanelOpen(!projectPanelOpen) },
     { label: 'Properties Panel', checked: propertiesPanelOpen, action: () => setPropertiesPanelOpen(!propertiesPanelOpen) },
     { label: 'Validation Panel', checked: validationPanelOpen, action: () => setValidationPanelOpen(!validationPanelOpen) },
-    { label: 'Git Panel', checked: gitPanelOpen, action: () => setGitPanelOpen(!gitPanelOpen) },
+    ...(gitEnabled ? [{ label: 'Git Panel', checked: gitPanelOpen, action: () => setGitPanelOpen(!gitPanelOpen) }] : []),
     { label: 'YAML Preview', checked: yamlPreviewOpen, action: () => setYamlPreviewOpen(!yamlPreviewOpen) },
     { separator: true },
     { label: 'Theme: Dark', checked: theme === 'dark', action: () => setTheme('dark') },
@@ -267,7 +269,7 @@ export function MenuBar({
     .filter((def) => !def.requiresProject)
     .map((def) => ({ label: def.label, action: () => launchTour(def.id) }));
   const projectTourItems: MenuEntry[] = HELP_TOUR_DEFS
-    .filter((def) => def.requiresProject)
+    .filter((def) => def.requiresProject && (gitEnabled || def.id !== 'git'))
     .map((def) => ({ label: def.label, action: () => launchTour(def.id), disabled: !activeProject }));
 
   const helpItems: MenuEntry[] = [
@@ -287,7 +289,7 @@ export function MenuBar({
         <DropdownMenu label="File" items={fileItems} isOpen={openMenu === 'file'} onToggle={() => toggle('file')} onClose={close} onHover={() => hover('file')} />
         <DropdownMenu label="Edit" items={editItems} isOpen={openMenu === 'edit'} onToggle={() => toggle('edit')} onClose={close} onHover={() => hover('edit')} />
         <DropdownMenu label="View" items={viewItems} isOpen={openMenu === 'view'} onToggle={() => toggle('view')} onClose={close} onHover={() => hover('view')} />
-        <DropdownMenu label="Git" items={gitItems} isOpen={openMenu === 'git'} onToggle={() => toggle('git')} onClose={close} onHover={() => hover('git')} />
+        {gitEnabled && <DropdownMenu label="Git" items={gitItems} isOpen={openMenu === 'git'} onToggle={() => toggle('git')} onClose={close} onHover={() => hover('git')} />}
         <span id="lme-help-menu"><DropdownMenu label="Help" items={helpItems} isOpen={openMenu === 'help'} onToggle={() => toggle('help')} onClose={close} onHover={() => hover('help')} /></span>
       </nav>
 

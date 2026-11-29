@@ -30,7 +30,10 @@ const THEME_LABEL: Record<Theme, string> = {
   system: 'System',
 };
 
-export function SplashPage({ demoUrl, onLoadDemo }: { demoUrl?: string; onLoadDemo?: () => Promise<void> }) {
+export function SplashPage({ onLoadDemo, gitEnabled = true }: {
+  onLoadDemo?: () => Promise<void>;
+  gitEnabled?: boolean;
+}) {
   const platform = usePlatform();
   const setProject = useAppStore((s) => s.setProject);
   const setGitAvailable = useAppStore((s) => s.setGitAvailable);
@@ -52,15 +55,13 @@ export function SplashPage({ demoUrl, onLoadDemo }: { demoUrl?: string; onLoadDe
   };
 
   const handleOpenFolder = async () => {
-    const dirPath = await platform.openDirectory();
-    if (!dirPath) return;
-
     setIsLoading(true);
     try {
+      const dirPath = await platform.openDirectory();
+      if (!dirPath) return;
       const { project, hiddenSchemaIds, views, activeViewId, subsetLayouts } = await openProjectFromDirectory(dirPath, platform);
       if (project.schemas.length === 0) {
         pushToast({ message: 'No LinkML schemas found in this directory', severity: 'warning' });
-        setIsLoading(false);
         return;
       }
       setProject(project);
@@ -75,8 +76,9 @@ export function SplashPage({ demoUrl, onLoadDemo }: { demoUrl?: string; onLoadDe
         message: `Failed to open project: ${err instanceof Error ? err.message : String(err)}`,
         severity: 'error',
       });
+    } finally {
+      setIsLoading(false);
     }
-    setIsLoading(false);
   };
 
   const handleLoadDemo = async () => {
@@ -171,9 +173,11 @@ export function SplashPage({ demoUrl, onLoadDemo }: { demoUrl?: string; onLoadDe
               <Button variant="primary" size="lg" icon={<Link2 size={18} />} onClick={() => setOpenFromUrlDialogOpen(true)}>
                 Open Schema from URL…
               </Button>
-              <Button variant="primary" size="lg" icon={<GitBranch size={18} />} onClick={() => setCloneDialogOpen(true)}>
-                Clone Git Repository…
-              </Button>
+              {gitEnabled && (
+                <Button variant="primary" size="lg" icon={<GitBranch size={18} />} onClick={() => setCloneDialogOpen(true)}>
+                  Clone Git Repository…
+                </Button>
+              )}
               {onLoadDemo && (
                 <Button variant="secondary" size="lg" icon={<PlayCircle size={18} />} onClick={handleLoadDemo}>
                   Try Demo Schema
@@ -182,16 +186,6 @@ export function SplashPage({ demoUrl, onLoadDemo }: { demoUrl?: string; onLoadDe
             </div>
 
             <div className="splash-footer-links">
-              {demoUrl && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon={<Monitor size={14} />}
-                  onClick={() => window.open(demoUrl, '_blank')}
-                >
-                  Try it live
-                </Button>
-              )}
               <Button
                 variant="ghost"
                 size="sm"

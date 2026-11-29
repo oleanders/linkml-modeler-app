@@ -172,7 +172,7 @@ const overviewSteps: DriveStep[] = [
     popover: {
       title: 'Menu Bar',
       description:
-        'The menu bar gives you access to all file operations (<b>File</b>), undo/redo (<b>Edit</b>), panel toggles (<b>View</b>), git actions (<b>Git</b>), and these tours (<b>Help</b>).',
+        'Use <b>File</b> to open or save schemas, <b>Edit</b> to undo changes, <b>View</b> to toggle panels, and <b>Help</b> for guided tours.',
       side: 'bottom',
       align: 'start',
     },
@@ -262,7 +262,7 @@ const overviewSteps: DriveStep[] = [
     popover: {
       title: 'Status Bar',
       description:
-        'The status bar shows the active file name, class/enum counts, any validation errors, and the latest git commit. Common keyboard shortcuts are listed on the right.',
+        'The status bar shows the active file name, class/enum counts, and any validation errors. Common keyboard shortcuts are listed on the right.',
       side: 'top',
       align: 'start',
     },
@@ -933,7 +933,9 @@ export function startTour(
     return;
   }
 
-  const steps = TOURS[id];
+  const steps = id === 'overview' && !opts?.openGitPanel
+    ? overviewSteps.filter((step) => step.element !== '#lme-git-panel')
+    : TOURS[id];
 
   // Small delay so React can flush any state updates from the panel opens above.
   setTimeout(() => {

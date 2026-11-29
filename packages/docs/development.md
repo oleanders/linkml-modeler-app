@@ -118,7 +118,10 @@ BASE_PATH=/linkml-editor/ \
 |---|---|---|
 | `VITE_BASE_URL` | `pnpm build` env (baked into `index.html`) | `/linkml-editor/` |
 | `VITE_GIT_CORS_PROXY` | `pnpm build` env (baked into JS bundle) | `https://your-domain.com/linkml-editor/cors-proxy` |
+| `VITE_DISABLE_GIT` | Set to `true` at web build time to hide Git controls and disable Git sync. Git is enabled by default. | `true` |
 | `BASE_PATH` | `docker compose` env → Docker build arg → nginx config | `/linkml-editor/` |
+
+For GitHub Pages, set the Actions repository variable `VITE_DISABLE_GIT` to `true` under **Settings → Secrets and variables → Actions → Variables**, then run **Deploy Docs + App** to rebuild the site. Local schema editing and saving remain available.
 
 **Reverse proxy config (example nginx upstream):**
 

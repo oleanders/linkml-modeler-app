@@ -29,8 +29,7 @@ export function DemoBanner() {
   return (
     <div style={styles.banner} role="status" aria-live="polite">
       <span style={styles.text}>
-        This is a live demo. Projects are stored in your browser and may be cleared. For
-        persistent storage, run locally or sign in with GitHub.
+        Open a local folder to save schema edits to disk. Browser-only projects may be cleared.
       </span>
       <button style={styles.dismiss} onClick={handleDismiss} aria-label="Dismiss demo banner">
         <X size={14} />

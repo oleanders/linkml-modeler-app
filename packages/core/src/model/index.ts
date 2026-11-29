@@ -16,6 +16,7 @@ export interface Project {
 export interface SchemaFile {
   id: string;
   filePath: string; // Relative to rootPath
+  sourceYaml?: string; // Original text used to preserve the author's YAML layout on save
   schema: LinkMLSchema; // Parsed in-memory representation
   isDirty: boolean; // Unsaved local changes
   canvasLayout: CanvasLayout; // Node positions (stored alongside .yaml)

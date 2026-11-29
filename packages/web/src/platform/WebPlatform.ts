@@ -10,6 +10,7 @@
  */
 import git from 'isomorphic-git';
 import http from 'isomorphic-git/http/web';
+import { get, keys, set, Store } from '@isomorphic-git/idb-keyval';
 import LightningFS from '@isomorphic-git/lightning-fs';
 import type {
   PlatformAPI,
@@ -29,6 +30,11 @@ import { friendlyGitError } from './gitErrorMessages.js';
 // ── LightningFS singleton (OPFS-backed) ───────────────────────────────────────
 const fs = new LightningFS('linkml-editor-fs');
 const pfs = fs.promises;
+interface WritableDirectoryHandle extends FileSystemDirectoryHandle {
+  requestPermission(options: { mode: 'readwrite' }): Promise<PermissionState>;
+}
+
+const LOCAL_FOLDER_ROOT = /^\/\.local-[\da-f-]{36}\/[^/]+$/;
 
 // GitHub (and most git hosts) don't set CORS headers, so browser fetch() is
 // blocked. Route all remote git operations through a CORS proxy.
@@ -38,6 +44,8 @@ const pfs = fs.promises;
 // If not set, remote git operations are disabled. See SECURITY.md.
 const CORS_PROXY: string | undefined =
   import.meta.env.VITE_GIT_CORS_PROXY as string | undefined;
+
+export const webGitEnabled = import.meta.env.VITE_DISABLE_GIT !== 'true';
 
 const NO_PROXY_ERROR =
   'Git remote operations require a CORS proxy. ' +
@@ -65,6 +73,27 @@ export class WebPlatform implements PlatformAPI {
   readonly platform = 'web' as const;
   gitAvailable = false;
 
+  private folderStore?: Store;
+  private readonly openedSchemas = new Map<string, string>();
+
+  private get localFolders(): Store {
+    return this.folderStore ??= new Store('linkml-editor-local-folders');
+  }
+
+  private async rememberFolder(folder: FileSystemDirectoryHandle): Promise<string> {
+    // Two folders can share a name. Keep their working copies and save targets separate.
+    for (const key of await keys(this.localFolders)) {
+      if (typeof key !== 'string' || !key.endsWith('/' + folder.name)) continue;
+      const known = await get<FileSystemDirectoryHandle>(key, this.localFolders);
+      if (await folder.isSameEntry(known)) return key;
+    }
+    const root = `/.local-${crypto.randomUUID()}`;
+    await pfs.mkdir(root);
+    const path = `${root}/${folder.name}`;
+    await set(path, folder, this.localFolders);
+    return path;
+  }
+
   // In-memory credential store — never written to disk or browser storage.
   // Cleared automatically when the page is closed or refreshed.
   private _credentialStorage: Map<string, string> = new Map();
@@ -74,16 +103,17 @@ export class WebPlatform implements PlatformAPI {
 
   async init(repoPath?: string): Promise<void> {
     if (repoPath) {
-      this.gitAvailable = await detectGit(repoPath);
+      this.gitAvailable = webGitEnabled && await detectGit(repoPath);
     }
   }
 
   async initGit(dirPath: string): Promise<boolean> {
-    this.gitAvailable = await detectGit(dirPath);
+    this.gitAvailable = webGitEnabled && await detectGit(dirPath);
     return this.gitAvailable;
   }
 
   async gitCreateRepo(dirPath: string): Promise<boolean> {
+    if (!webGitEnabled) return false;
     try {
       await (pfs as unknown as { mkdir: (p: string, opts: { recursive: boolean }) => Promise<void> })
         .mkdir(dirPath, { recursive: true }).catch(() => {});
@@ -195,9 +225,9 @@ export class WebPlatform implements PlatformAPI {
     if (FSAA_AVAILABLE && 'showDirectoryPicker' in window) {
       try {
         const dirHandle = await (window as Window & {
-          showDirectoryPicker: () => Promise<FileSystemDirectoryHandle>;
-        }).showDirectoryPicker();
-        const opfsPath = `/${dirHandle.name}`;
+          showDirectoryPicker: (options: { mode: 'readwrite' }) => Promise<FileSystemDirectoryHandle>;
+        }).showDirectoryPicker({ mode: 'readwrite' });
+        const opfsPath = await this.rememberFolder(dirHandle);
 
         // Import schema-relevant files from the native directory into LightningFS
         // so listDirectory/readFile work on this and future page loads.
@@ -205,18 +235,24 @@ export class WebPlatform implements PlatformAPI {
           .mkdir(opfsPath, { recursive: true }).catch(() => {});
 
         const iterableDir = dirHandle as FileSystemDirectoryHandle & { entries(): AsyncIterable<[string, FileSystemHandle]> };
+        const cached = new Set((await pfs.readdir(opfsPath)).filter(
+          name => /\.ya?ml$/i.test(name) && name !== '.linkml-editor.yaml',
+        ));
         for await (const [name, handle] of iterableDir.entries()) {
           if (handle.kind !== 'file') continue;
           if (!/\.(ya?ml)$/i.test(name)) continue;
+          cached.delete(name);
           try {
             const file = await (handle as FileSystemFileHandle).getFile();
             const content = await file.text();
-            await this.writeFile(`${opfsPath}/${name}`, content);
+            await pfs.writeFile(`${opfsPath}/${name}`, content, 'utf8');
           } catch {
             // skip unreadable entries
           }
         }
 
+        for (const name of cached) await pfs.unlink(`${opfsPath}/${name}`);
+        await pfs.flush();
         return opfsPath;
       } catch (e: unknown) {
         if ((e as { name?: string }).name === 'AbortError') return null;
@@ -228,18 +264,56 @@ export class WebPlatform implements PlatformAPI {
 
   async readFile(path: string): Promise<string> {
     const data = await pfs.readFile(path, { encoding: 'utf8' });
+    if (path.startsWith('/.local-') && /\.ya?ml$/i.test(path)) this.openedSchemas.set(path, data as string);
     return data as string;
   }
 
   async writeFile(path: string, content: string): Promise<void> {
-    // Ensure parent directory exists
-    const dir = path.split('/').slice(0, -1).join('/');
+    const slash = path.lastIndexOf('/');
+    const dir = slash < 0 ? '' : path.slice(0, slash);
+    const name = path.slice(slash + 1);
+    const localSchema = LOCAL_FOLDER_ROOT.test(dir) && /\.ya?ml$/i.test(name) && name !== '.linkml-editor.yaml';
+    if (localSchema) {
+      await this.writeLocalSchema(dir, name, content);
+    }
     if (dir) {
       await (pfs as unknown as { mkdir: (p: string, opts: { recursive: boolean }) => Promise<void> })
         .mkdir(dir, { recursive: true }).catch(() => {});
     }
     await (pfs as unknown as { writeFile: (p: string, c: string, e: string) => Promise<void> })
       .writeFile(path, content, 'utf8');
+    if (localSchema) await pfs.flush();
+  }
+
+  private async writeLocalSchema(dir: string, name: string, content: string): Promise<void> {
+    const path = `${dir}/${name}`;
+    const folder = await get<WritableDirectoryHandle | undefined>(dir, this.localFolders);
+    if (!folder) throw new Error('Reopen the local folder to save this schema.');
+    if (await folder.requestPermission({ mode: 'readwrite' }) !== 'granted') {
+      throw new Error('Write access to the selected folder was denied.');
+    }
+    let handle: FileSystemFileHandle;
+    try {
+      handle = await folder.getFileHandle(name);
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === 'NotFoundError')) throw err;
+      if (this.openedSchemas.has(path)) throw new Error(`${name} was removed from the local folder.`);
+      handle = await folder.getFileHandle(name, { create: true });
+    }
+    const original = this.openedSchemas.get(path);
+    const diskContent = await (await handle.getFile()).text();
+    if (diskContent !== (original ?? '')) {
+      throw new Error(`${name} changed on disk. Reopen the local folder before overwriting it.`);
+    }
+    const writable = await handle.createWritable();
+    try {
+      await writable.write(content);
+      await writable.close();
+      this.openedSchemas.set(path, content);
+    } catch (err) {
+      await writable.abort().catch(() => {});
+      throw err;
+    }
   }
 
   async listDirectory(path: string): Promise<DirEntry[]> {
@@ -494,6 +568,7 @@ export class WebPlatform implements PlatformAPI {
   }
 
   async gitClone(url: string, destPath: string, options?: GitCloneOptions): Promise<GitCloneResult> {
+    if (!webGitEnabled) return { ok: false, destPath, error: 'Git is disabled in this build.' };
     if (!CORS_PROXY) return { ok: false, destPath, error: NO_PROXY_ERROR };
     try {
       // Ensure destination directory exists
